@@ -17,7 +17,7 @@ const useFetch = ({ keyword }) => {
   };
 
   useEffect(() => {
-    if (keyword) fetchGifs();
+    if (keyword && APIKEY) fetchGifs();
   }, [keyword]);
 
   return gifUrl;

@@ -7,9 +7,15 @@ export const TransactionContext = React.createContext();
 
 const { ethereum } = window;
 
-const createEthereumContract = () => {
-  const provider = new ethers.providers.Web3Provider(ethereum);
-  const signer = provider.getSigner();
+const createEthereumContract = async () => {
+  if (!ethereum || !ethers.isAddress(contractAddress)) {
+    throw new Error('Connect a wallet and configure VITE_CONTRACT_ADDRESS.');
+  }
+  const provider = new ethers.BrowserProvider(ethereum);
+  const signer = await provider.getSigner();
+  if (await provider.getCode(contractAddress) === '0x') {
+    throw new Error('No contract found on the connected network.');
+  }
   const transactionsContract = new ethers.Contract(contractAddress, contractABI, signer);
 
   return transactionsContract;
@@ -29,17 +35,17 @@ export const TransactionsProvider = ({ children }) => {
   const getAllTransactions = async () => {
     try {
       if (ethereum) {
-        const transactionsContract = createEthereumContract();
+        const transactionsContract = await createEthereumContract();
 
         const availableTransactions = await transactionsContract.getAllTransactions();
 
         const structuredTransactions = availableTransactions.map((transaction) => ({
           addressTo: transaction.receiver,
           addressFrom: transaction.sender,
-          timestamp: new Date(transaction.timestamp.toNumber() * 1000).toLocaleString(),
+          timestamp: new Date(Number(transaction.timestamp) * 1000).toLocaleString(),
           message: transaction.message,
           keyword: transaction.keyword,
-          amount: parseInt(transaction.amount._hex) / (10 ** 18)
+          amount: ethers.formatEther(transaction.amount)
         }));
 
         console.log(structuredTransactions);
@@ -55,7 +61,7 @@ export const TransactionsProvider = ({ children }) => {
 
   const checkIfWalletIsConnect = async () => {
     try {
-      if (!ethereum) return alert("Please install MetaMask.");
+      if (!ethereum) return;
 
       const accounts = await ethereum.request({ method: "eth_accounts" });
 
@@ -74,7 +80,7 @@ export const TransactionsProvider = ({ children }) => {
   const checkIfTransactionsExists = async () => {
     try {
       if (ethereum) {
-        const transactionsContract = createEthereumContract();
+        const transactionsContract = await createEthereumContract();
         const currentTransactionCount = await transactionsContract.getTransactionCount();
 
         window.localStorage.setItem("transactionCount", currentTransactionCount);
@@ -82,7 +88,6 @@ export const TransactionsProvider = ({ children }) => {
     } catch (error) {
       console.log(error);
 
-      throw new Error("No ethereum object");
     }
   };
 
@@ -105,8 +110,8 @@ export const TransactionsProvider = ({ children }) => {
     try {
       if (ethereum) {
         const { addressTo, amount, keyword, message } = formData;
-        const transactionsContract = createEthereumContract();
-        const parsedAmount = ethers.utils.parseEther(amount);
+        const transactionsContract = await createEthereumContract();
+        const parsedAmount = ethers.parseEther(amount);
 
         await ethereum.request({
           method: "eth_sendTransaction",
@@ -114,7 +119,7 @@ export const TransactionsProvider = ({ children }) => {
             from: currentAccount,
             to: addressTo,
             gas: "0x5208",
-            value: parsedAmount._hex,
+            value: ethers.toQuantity(parsedAmount),
           }],
         });
 
@@ -128,15 +133,15 @@ export const TransactionsProvider = ({ children }) => {
 
         const transactionsCount = await transactionsContract.getTransactionCount();
 
-        setTransactionCount(transactionsCount.toNumber());
+        setTransactionCount(Number(transactionsCount));
         window.location.reload();
       } else {
         console.log("No ethereum object");
       }
     } catch (error) {
       console.log(error);
-
-      throw new Error("No ethereum object");
+      setIsLoading(false);
+      alert(error instanceof Error ? error.message : "Transaction failed");
     }
   };
 
